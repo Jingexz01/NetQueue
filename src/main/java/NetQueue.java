@@ -81,6 +81,7 @@ public class NetQueue {
     private final QueueModel.DynamicArray<Station> stationCatalog = new QueueModel.DynamicArray<>();
     private final QueueModel.DynamicArray<StationSlot> availableStations = new QueueModel.DynamicArray<>();
     private final QueueModel.HashTable<String, StationSlot> terminalIndex = new QueueModel.HashTable<>();
+    private final QueueModel.HashTable<String, JPanel> nodeMapNodes = new QueueModel.HashTable<>();
     private final QueueModel.HashTable<String, String> reservationIndex = new QueueModel.HashTable<>();
     private final QueueModel.BinarySearchTree<String> waitingCustomerIndex = new QueueModel.BinarySearchTree<>();
     private final QueueModel.Graph<String> stationNetwork = new QueueModel.Graph<>();
@@ -345,6 +346,14 @@ public class NetQueue {
                     "arc: 8; borderWidth: 1; borderColor: " + hex(i == 0 ? new Color(63, 112, 96) : BORDER));
             item.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
             item.setBackground(i == 0 ? new Color(29, 55, 49) : PANEL_DARK);
+            final String customerName = customer.name();
+            item.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            item.setToolTipText("Click to remove " + customerName + " from the queue");
+            item.addMouseListener(new MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent event) {
+                    confirmRemoveWaiting(customerName);
+                }
+            });
             JLabel number = label(String.valueOf(i + 1), 12, i == 0 ? GREEN : MUTED);
             number.setPreferredSize(new Dimension(20, 20));
             item.add(number);
@@ -588,6 +597,7 @@ public class NetQueue {
             node.setBorder(BorderFactory.createLineBorder(color.brighter()));
             node.setToolTipText(id);
             node.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            nodeMapNodes.put(id, node);
             node.addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent event) {
                     onNodeClicked(id);
@@ -600,23 +610,40 @@ public class NetQueue {
         JPanel labels = row(0);
         labels.add(label("VIP 1-4", 10, MUTED));
         labels.add(Box.createHorizontalGlue());
-        labels.add(label("STD 5-12", 10, MUTED));
+        labels.add(label(" STD 5-12", 10, MUTED));
         box.add(labels);
         return box;
     }
 
     private Color nodeColor(String id) {
         StationSlot slot = terminalIndex.get(id);
-        if (slot != null) {
-            if (slot.customer != null) return new Color(75, 35, 45);
-            if ("Maintenance".equals(slot.station.status())) return new Color(68, 52, 29);
-            return new Color(30, 66, 59);
+        String stationStatus = slot == null ? null : slot.station.status();
+        if (stationStatus == null) {
+            for (int i = 0; i < stationCatalog.size(); i++) {
+                Station station = stationCatalog.get(i);
+                if (station.id().equals(id)) {
+                    stationStatus = station.status();
+                    break;
+                }
+            }
         }
+        return switch (stationStatus == null ? "" : stationStatus) {
+            case "Available" -> new Color(30, 66, 59);
+            case "In Use" -> new Color(75, 35, 45);
+            case "Maintenance" -> new Color(68, 52, 29);
+            default -> PANEL_DARK;
+        };
+    }
+
+    private void refreshNodeMap() {
         for (int i = 0; i < stationCatalog.size(); i++) {
-            Station station = stationCatalog.get(i);
-            if (station.id().equals(id) && "Maintenance".equals(station.status())) return new Color(68, 52, 29);
+            String id = stationCatalog.get(i).id();
+            JPanel node = nodeMapNodes.get(id);
+            if (node == null) continue;
+            Color color = nodeColor(id);
+            node.setBackground(color);
+            node.setBorder(BorderFactory.createLineBorder(color.brighter()));
         }
-        return new Color(75, 35, 45);
     }
 
     
@@ -987,6 +1014,25 @@ public class NetQueue {
         }
         waitingCustomerIndex.remove(name);
     }
+    private void confirmRemoveWaiting(String name) {
+    int choice = JOptionPane.showConfirmDialog(frame,
+            "Remove " + name + " from the queue?",
+            "Remove customer",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.QUESTION_MESSAGE);
+    if (choice != JOptionPane.YES_OPTION) return;
+    if (!waitingCustomerIndex.contains(name)) {
+        footer.setText(name + " is no longer in the queue");
+        refreshWaiting();
+        return;
+    }
+    removeWaitingCustomer(name);
+    reservationIndex.remove(name);
+    updateReservationStatus(reservationIndex.get(name), "cancelled");
+    log(name + " was removed from the queue");
+    refreshWaiting();
+    footer.setText(name + " removed from the queue");
+    }
 
     private void removeReservation(Reservation reservation, JButton remove,
                                    JPanel parent, JDialog dialog) {
@@ -1149,6 +1195,7 @@ public class NetQueue {
 
     private void refreshDashboard() {
         
+        refreshNodeMap();
         refreshSystemStats();
         int open = 0;
         int inUse = 0;
