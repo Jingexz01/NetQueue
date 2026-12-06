@@ -246,8 +246,14 @@ public class NetQueue {
         add.addActionListener(e -> {
             
             String value = name.getText().trim();
+            String symbols = "~`!@#$%^&*()-_=+{}[]|\\:;\"'<,>.?/";
             if (value.isEmpty() || value.equals("Full name")) {
                 footer.setText("Customer name is required");
+                name.requestFocusInWindow();
+                return;
+            }
+            if (value.chars().anyMatch(c -> symbols.indexOf(c) != -1)) {
+                footer.setText("Customer name must not contain symbols");
                 name.requestFocusInWindow();
                 return;
             }
